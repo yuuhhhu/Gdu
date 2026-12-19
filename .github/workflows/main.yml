@@ -19,6 +19,11 @@ jobs:
       - name: Download apktool
         run: wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar -O apktool.jar
 
+      - name: Assemble project
+        run: |
+          cat project.zip.part* > project.zip
+          unzip -q project.zip
+
       - name: Build
         run: |
           mkdir -p build
