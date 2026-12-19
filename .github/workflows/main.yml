@@ -1,0 +1,57 @@
+name: Build MD APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download apktool
+        run: wget -q https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar -O apktool.jar
+
+      - name: Build
+        run: |
+          mkdir -p build
+          java -jar apktool.jar b apktool-project -o build/unsigned.apk
+
+      - name: Prepare keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > md.jks
+            echo "KS_PASS=$KEYSTORE_PASSWORD" >> $GITHUB_ENV
+            echo "KS_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
+          else
+            keytool -genkey -v -keystore md.jks -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias md -storepass md123456 -keypass md123456 -dname "CN=MD, O=MD, C=EG"
+            echo "KS_PASS=md123456" >> $GITHUB_ENV
+            echo "KS_ALIAS=md" >> $GITHUB_ENV
+          fi
+
+      - name: Align and sign
+        run: |
+          BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          TOOLS=$ANDROID_HOME/build-tools/$BT
+          $TOOLS/zipalign -p -f 4 build/unsigned.apk build/aligned.apk
+          $TOOLS/apksigner sign --ks md.jks --ks-key-alias "$KS_ALIAS" \
+            --ks-pass pass:"$KS_PASS" --key-pass pass:"$KS_PASS" \
+            --out build/MD.apk build/aligned.apk
+          $TOOLS/apksigner verify --print-certs build/MD.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MD-apk
+          path: build/MD.apk
